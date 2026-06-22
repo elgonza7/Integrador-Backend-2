@@ -1,0 +1,114 @@
+@{
+    ViewData["Title"] = "Top gremios";
+}
+
+<div class="hero-shell">
+    <section class="hero-panel">
+        <div class="hero-copy">
+            <span class="eyebrow">RANKING DE GREMIO</span>
+            <h1>Top Gremios</h1>
+            <p>Lista de gremios ordenada por puntos totales y jugador estrella.</p>
+        </div>
+    </section>
+
+    <section class="content-grid">
+        <article class="panel table-panel">
+            <div class="panel-heading table-heading">
+                <div>
+                    <h2>Gremios</h2>
+                    <p>Ordenados por puntaje total</p>
+                </div>
+            </div>
+
+            <div class="table-wrap">
+                <table class="score-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Gremio</th>
+                            <th>Puntos totales</th>
+                            <th>Jugador estrella</th>
+                            <th>Puntos estrella</th>
+                        </tr>
+                    </thead>
+                    <tbody id="guildsBody">
+                        <tr>
+                            <td colspan="5" class="empty-state">Cargando ranking de gremios...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </article>
+    </section>
+</div>
+
+@section Scripts {
+<script>
+    const API_BASE = '/api/scores';
+    const FACTIONS = ['Dragones', 'Guardianes', 'Águilas', 'Sombras'];
+    const guildsBody = document.getElementById('guildsBody');
+
+    async function loadGuilds() {
+        const res = await fetch(API_BASE);
+        const data = await res.json();
+        const guilds = aggregateGuilds(data);
+        renderGuilds(guilds);
+    }
+
+    function normalizeFaction(value, fallbackIndex) {
+        const faction = value?.toString().trim();
+        if (FACTIONS.includes(faction)) {
+            return faction;
+        }
+        return FACTIONS[fallbackIndex % FACTIONS.length];
+    }
+
+    function aggregateGuilds(scores) {
+        const guildMap = FACTIONS.reduce((map, faction) => {
+            map[faction] = { name: faction, totalPoints: 0, starPlayer: null, starPoints: 0 };
+            return map;
+        }, {});
+
+        scores.forEach(score => {
+            const faction = normalizeFaction(score.faction, score.scoreId || 0);
+            const effectivePoints = (score.points || 0) + ((score.level || 0) * 10);
+            const guild = guildMap[faction];
+            guild.totalPoints += effectivePoints;
+
+            if (!guild.starPlayer || effectivePoints > guild.starPoints) {
+                guild.starPlayer = score.playerName;
+                guild.starPoints = effectivePoints;
+            }
+        });
+
+        return Object.values(guildMap)
+            .sort((a, b) => b.totalPoints - a.totalPoints || b.starPoints - a.starPoints);
+    }
+
+    function renderGuilds(guilds) {
+        if (!guilds.length) {
+            guildsBody.innerHTML = '<tr><td colspan="5" class="empty-state">No hay gremios cargados.</td></tr>';
+            return;
+        }
+
+        guildsBody.innerHTML = '';
+        guilds.forEach((guild, index) => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${index + 1}</td>
+                <td>${escapeHtml(guild.name)}</td>
+                <td>${guild.totalPoints}</td>
+                <td>${escapeHtml(guild.starPlayer || '-')}</td>
+                <td>${guild.starPoints}</td>
+            `;
+            guildsBody.appendChild(tr);
+        });
+    }
+
+    function escapeHtml(text) {
+        return text?.toString().replace(/[&<>\"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])) || '';
+    }
+
+    loadGuilds();
+</script>
+}

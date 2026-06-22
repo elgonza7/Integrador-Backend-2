@@ -1,0 +1,322 @@
+﻿@{
+    ViewData["Title"] = "Home Page";
+}
+
+<div class="hero-shell">
+    <section class="hero-panel">
+        <div class="hero-copy">
+            <span class="eyebrow">INTEGRADOR FLORES GONZALO</span>
+            <h1>Score Arena</h1>
+            <p>
+                Un tablero de puntajes para practicar ABM completo con GET, POST, PUT y DELETE.
+                La interfaz consume la API en tiempo real y muestra el ranking ordenado.
+            </p>
+
+            <div class="hero-badges">
+                <span>Trabajo Practico</span>
+                <span>Backend 2</span>
+                <span>2026</span>
+
+            </div>
+        </div>
+
+        <div class="hero-stats" id="heroStats">
+            <article>
+                <strong id="totalScores">0</strong>
+                <span>Puntajes cargados</span>
+            </article>
+            <article>
+                <strong id="topPlayer">-</strong>
+                <span>Mejor jugador</span>
+            </article>
+            <article>
+                <strong id="topFaction">-</strong>
+                <span>Gremio líder</span>
+            </article>
+            <article>
+                <strong id="topPoints">0</strong>
+                <span>Máximo puntaje</span>
+            </article>
+        </div>
+    </section>
+
+    <section class="content-grid">
+        <article class="panel form-panel">
+            <div class="panel-heading">
+                <h2 id="formTitle">Nuevo puntaje</h2>
+            </div>
+
+            <div id="messageBox" class="message-box" hidden></div>
+
+            <form id="scoreForm" autocomplete="off">
+                <input type="hidden" id="scoreId" value="" />
+
+                <label for="playerName">Nombre del Jugador</label>
+                <input id="playerName" class="form-input" type="text" maxlength="50" placeholder="Ej: Ana" required />
+
+                <label for="faction">Gremio / Facción</label>
+                <select id="faction" class="form-input" required>
+                    <option value="">Selecciona un gremio</option>
+                    <option value="Dragones">Dragones</option>
+                    <option value="Guardianes">Guardianes</option>
+                    <option value="Águilas">Águilas</option>
+                    <option value="Sombras">Sombras</option>
+                </select>
+
+                <label for="points">Puntos</label>
+                <input id="points" class="form-input" type="number" min="0" placeholder="Ej: 1200" required />
+
+                <label for="level">Nivel</label>
+                <input id="level" class="form-input" type="number" min="1" placeholder="Ej: 3" required />
+
+                <div class="form-actions">
+                    <button type="submit" class="btn-primary">Guardar</button>
+                    <button type="button" id="cancelEdit" class="btn-secondary" hidden>Cancelar editar</button>
+                </div>
+            </form>
+        </article>
+
+        <article class="panel table-panel">
+            <div class="panel-heading table-heading">
+                <div>
+                    <h2>Leaderboard</h2>
+                    <p>mayor a menor</p>
+                </div>
+                <button type="button" id="refreshBtn" class="btn-ghost">actualizar</button>
+            </div>
+
+            <div class="table-wrap">
+                <table class="score-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Jugador</th>
+                            <th>Puntos</th>
+                            <th>Nivel</th>
+                            <th>Fecha</th>
+                            <th>Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="scoresTableBody">
+                        <tr>
+                            <td colspan="6" class="empty-state">Cargando puntajes..</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </article>
+    </section>
+
+    
+
+    
+</div>
+<script>
+    // Front simple para consumir la API REST del backend
+    const API_BASE = '/api/scores';
+    const FACTIONS = ['Dragones', 'Guardianes', 'Águilas', 'Sombras'];
+
+    const form = document.getElementById('scoreForm');
+    const scoresBody = document.getElementById('scoresTableBody');
+    const messageBox = document.getElementById('messageBox');
+    const totalScores = document.getElementById('totalScores');
+    const topPlayer = document.getElementById('topPlayer');
+    const topFaction = document.getElementById('topFaction');
+    const topPoints = document.getElementById('topPoints');
+    const refreshBtn = document.getElementById('refreshBtn');
+    const cancelEdit = document.getElementById('cancelEdit');
+
+    async function loadScores(){
+        showMessage('', true);
+        const res = await fetch(API_BASE);
+        const rawData = await res.json();
+        const data = rawData.map(getScoreWithFactionFallback);
+        renderTable(data);
+        totalScores.textContent = data.length;
+        if (data.length) {
+            const bestPlayer = getTopPlayer(data);
+            const bestGuild = getTopGuild(data);
+            topPlayer.textContent = bestPlayer.name || '-';
+            topPoints.textContent = bestPlayer.points;
+            topFaction.textContent = bestGuild.name || '-';
+        } else {
+            topPlayer.textContent = '-';
+            topPoints.textContent = '0';
+            topFaction.textContent = '-';
+        }
+    }
+
+    function renderTable(scores){
+        if (!scores || scores.length === 0){
+            scoresBody.innerHTML = '<tr><td colspan="6" class="empty-state">No hay puntajes aún</td></tr>';
+            return;
+        }
+
+        scoresBody.innerHTML = '';
+        scores.forEach((s, index) => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${s.scoreId}</td>
+                <td class="player-cell">
+                    <strong>${escapeHtml(s.playerName)}</strong>
+                    <span>Gremio: ${escapeHtml(s.faction)}</span>
+                    <span>Nivel ${s.level}</span>
+                </td>
+                <td>${s.points}</td>
+                <td>${s.level}</td>
+                <td>${new Date(s.date).toLocaleString()}</td>
+                <td class="row-actions">
+                    <button class="action-btn edit" data-action="edit" data-id="${s.scoreId}">Editar</button>
+                    <button class="action-btn" data-action="inc" data-id="${s.scoreId}">+10 pts</button>
+                    <button class="action-btn delete" data-action="delete" data-id="${s.scoreId}">Borrar</button>
+                </td>
+            `;
+            scoresBody.appendChild(tr);
+        });
+    }
+
+    function escapeHtml(text){
+        return text?.toString().replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])) || '';
+    }
+
+    function showMessage(text, hide=false){
+        if (hide){
+            messageBox.hidden = true;
+            messageBox.textContent = '';
+            return;
+        }
+        messageBox.hidden = false;
+        messageBox.textContent = text;
+    }
+
+    function getScoreWithFactionFallback(score) {
+        const faction = score.faction?.toString().trim();
+        if (faction && FACTIONS.includes(faction)) {
+            return { ...score, faction };
+        }
+        const fallback = FACTIONS[(score.scoreId || 0) % FACTIONS.length] || FACTIONS[0];
+        return { ...score, faction: fallback };
+    }
+
+    function getEffectivePoints(score) {
+        return (score.points || 0) + ((score.level || 0) * 10);
+    }
+
+    function getTopPlayer(scores) {
+        return scores.reduce((best, s) => {
+            const pts = getEffectivePoints(s);
+            if (!best || pts > best.points) {
+                return { name: s.playerName, points: pts };
+            }
+            return best;
+        }, { name: '', points: 0 });
+    }
+
+    function getTopGuild(scores) {
+        const counters = {};
+        scores.forEach(s => {
+            const name = s.faction;
+            if (!FACTIONS.includes(name)) {
+                return;
+            }
+            counters[name] = (counters[name] || 0) + getEffectivePoints(s);
+        });
+
+        let best = { name: '', points: 0 };
+        Object.entries(counters).forEach(([name, points]) => {
+            if (points > best.points) {
+                best = { name, points };
+            }
+        });
+        return best;
+    }
+
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const id = document.getElementById('scoreId').value.trim();
+        const playerName = document.getElementById('playerName').value.trim();
+        const faction = document.getElementById('faction').value;
+        const points = parseInt(document.getElementById('points').value, 10) || 0;
+        const level = parseInt(document.getElementById('level').value, 10) || 1;
+
+        const payload = { playerName, faction, points, level };
+
+        try{
+            if (!id){
+                // POST
+                const res = await fetch(API_BASE, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (!res.ok) throw await res.json();
+                showMessage('Puntaje creado con éxito');
+            } else {
+                // PUT (actualización completa)
+                const res = await fetch(`${API_BASE}/${id}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (res.status === 404) throw { error: 'No encontrado' };
+                if (!res.ok) throw await res.json();
+                showMessage('Puntaje actualizado');
+            }
+            form.reset();
+            document.getElementById('scoreId').value = '';
+            cancelEdit.hidden = true;
+            await loadScores();
+        }catch(err){
+            showMessage((err && err.error) ? err.error : 'Error al guardar');
+        }
+    });
+
+    scoresBody.addEventListener('click', async (e) => {
+        const btn = e.target.closest('button');
+        if (!btn) return;
+        const action = btn.dataset.action;
+        const id = btn.dataset.id;
+
+        if (action === 'delete'){
+            if (!confirm('Confirmar borrado')) return;
+            const res = await fetch(`${API_BASE}/${id}`, { method: 'DELETE' });
+            if (res.ok) { showMessage('Borrado'); await loadScores(); } else showMessage('No se pudo borrar');
+        }
+
+        if (action === 'edit'){
+            // cargar datos en el formulario para editar
+            const res = await fetch(`${API_BASE}/${id}`);
+            if (!res.ok){ showMessage('No se pudo cargar para editar'); return; }
+            const s = await res.json();
+            document.getElementById('scoreId').value = s.scoreId;
+            document.getElementById('playerName').value = s.playerName;
+            document.getElementById('faction').value = s.faction || '';
+            document.getElementById('points').value = s.points;
+            document.getElementById('level').value = s.level;
+            document.getElementById('formTitle').textContent = 'Editar puntaje';
+            cancelEdit.hidden = false;
+        }
+
+        if (action === 'inc'){
+            // ejemplo de PATCH: incrementar puntos en 10
+            const resGet = await fetch(`${API_BASE}/${id}`);
+            if (!resGet.ok){ showMessage('No se pudo acceder al puntaje'); return; }
+            const s = await resGet.json();
+            const newPoints = (s.points || 0) + 10;
+
+            const patch = [{ op: 'replace', path: '/Points', value: newPoints }];
+            const res = await fetch(`${API_BASE}/${id}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json-patch+json' },
+                body: JSON.stringify(patch)
+            });
+            if (res.ok){ showMessage('Puntos incrementados'); await loadScores(); } else { showMessage('No se pudo incrementar'); }
+        }
+    });
+
+    refreshBtn.addEventListener('click', loadScores);
+    cancelEdit.addEventListener('click', () => { form.reset(); document.getElementById('scoreId').value=''; cancelEdit.hidden=true; document.getElementById('formTitle').textContent='Nuevo puntaje'; showMessage('', true); });
+
+    // carga inicial
+    loadScores();
+</script>
